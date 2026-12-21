@@ -76,7 +76,7 @@
           h('button', { class: 'primary', onclick: () => { nav.next = true; wake(); } }, '下一句 ▶')));
       place(hole, bubble, el);
       const keep = setInterval(() => place(hole, bubble, el), 400);      // 畫面變動（舞台縮放、清單滑出）時跟著移動
-      await speak(me, L.id + '-' + (me.idx + 1), st.say);
+      await speak(me, st.voice || (L.id + '-' + (me.idx + 1)), st.say);
       if (!me.stop && !nav.prev && !nav.next) await new Promise((r) => { me.wake = r; setTimeout(r, 900); });
       clearInterval(keep);
       if (me.stop) break;

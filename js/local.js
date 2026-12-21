@@ -96,7 +96,8 @@
   // ---------------------------------------------------------------- 統計
   function filter(p) {
     const src = (p.source || '').split(',').filter(Boolean);
-    const since = p.hours ? Date.now() - p.hours * 3600e3 : 0;
+    const hrs = Number(p.hours) || 0;                  // 網址參數是字串：「0」（全部時間）不能當成有設定
+    const since = hrs ? Date.now() - hrs * 3600e3 : 0;
     const q = (p.q || '').toLowerCase();
     return EV.filter((e) => (!src.length || src.includes(e.source)) && (!since || new Date(e.at.replace(' ', 'T')).getTime() >= since) &&
       (!q || [e.src_ip, e.username, e.password, e.command].some((x) => String(x || '').toLowerCase().includes(q))));

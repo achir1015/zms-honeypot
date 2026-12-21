@@ -190,7 +190,7 @@
         const g = h('div', { class: 'grid2' });
         const box = (title, el, note) => h('div', { class: 'card' }, h('h3', {}, title), note ? h('p', { class: 'small muted' }, note) : null, el);
         g.append(
-          box('🎯 攻擊手法', h('div', { class: 'toplist' }, s.tactics.map((r) => h('div', { class: 'tl', title: TACTIC[r.k] || '' }, h('span', { class: 'k' }, r.k), App.bar(r.n, s.tactics[0].n), h('b', {}, r.n)))), '把滑鼠移到手法上可以看說明'),
+          box('🎯 攻擊手法', h('div', { class: 'toplist' }, s.tactics.map((r) => { const d = h('div', { class: 'small muted tl-desc', style: { display: 'none', margin: '2px 0 8px' } }, TACTIC[r.k] || ''); return h('div', {}, h('div', { class: 'tl', title: TACTIC[r.k] || '', style: { cursor: 'pointer' }, onclick: () => { d.style.display = d.style.display === 'none' ? '' : 'none'; } }, h('span', { class: 'k' }, r.k), App.bar(r.n, s.tactics[0].n), h('b', {}, r.n)), d); })), (matchMedia('(hover: none)').matches ? '點一下手法可以看說明' : '把滑鼠移到手法上，或點一下，可以看說明')),
           box('🌍 來源國家', App.topList(s.countries.slice(0, 12).map((c) => ({ k: c.country || c.cc, n: c.n }))), '「模擬」「範例」是教學用的虛擬位址'),
           box('👤 最常被猜的帳號', App.topList(s.users)), box('🔑 最常被猜的密碼', App.topList(s.passwords), '你的密碼如果在這裡面，請馬上換掉'),
           box('⌨ 最常見的指令', App.topList(s.commands.slice(0, 10))), box('🌐 網站掃描的網址', App.topList(s.paths.slice(0, 10))),

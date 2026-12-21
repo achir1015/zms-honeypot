@@ -1,1 +1,1 @@
-window.HP_VERSION = '0.9.0';
+window.HP_VERSION = '0.9.1';

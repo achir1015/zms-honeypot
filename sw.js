@@ -2,7 +2,7 @@
  * Service Worker：線上版／手機版離線也能用（先用快取、背景更新）。
  * 改版時 CACHE 名稱跟著 js/version.js 一起改，舊快取會被清掉。
  */
-const CACHE = 'hp-0.9.0';
+const CACHE = 'hp-0.9.1';
 const CORE = [
   './',
   'index.html',

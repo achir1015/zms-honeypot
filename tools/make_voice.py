@@ -142,6 +142,8 @@ def main():
     n = 0
     for L in lessons():
         for i, st in enumerate(L["steps"]):
+            if st.get("voice"):                           # 沿用別課同一句話的語音檔
+                continue
             key = "%s-%d" % (L["id"], i + 1)
             text = st["say"]
             h = hashlib.sha1(("indextts2.5:" + VOICE_ID + text).encode("utf-8")).hexdigest()

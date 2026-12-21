@@ -1,5 +1,5 @@
 /* 語音動態教學的課程：每一句都有預先用真人聲音樣本產生的 assets/voice/<id>-<第幾句>.mp3（tools/make_voice.py）。
- * do：go:頁面:子分頁（切換畫面）、sub:子分頁、click:選擇器；sel：要框起來的元素。 */
+ * do：go:頁面:子分頁（切換畫面）、sub:子分頁、click:選擇器；sel：要框起來的元素；voice：沿用別課已經產生的語音檔（同一句話）。 */
 window.HP_LESSONS = [
   {
     id: 'intro', title: '認識蜜罐觀測', desc: '首頁、練習模式、安全提醒', only: 'desktop',
@@ -39,21 +39,32 @@ window.HP_LESSONS = [
     ],
   },
   {
-    id: 'honey', title: '蜜罐實驗室', desc: '開蜜罐、模擬攻擊、看紀錄與重播',
+    id: 'honey', title: '蜜罐實驗室', desc: '開蜜罐、模擬攻擊、看紀錄與重播', only: 'desktop',
     steps: [
       { do: 'go:honey', sel: '#tabs [data-p=honey]', say: '蜜罐是一台故意讓駭客攻擊的假伺服器，看起來有漏洞，駭客進來以後做的每一件事都會被記錄下來。' },
-      { sel: '#btnHoneyStart', say: '按啟動蜜罐，假的 SSH、Telnet、網站、FTP、遠端桌面和資料庫服務就會開始等人上門。為了安全，只能聽本機或虛擬機的隔離網路。' },
+      { do: 'go:honey:control', sel: '#btnHoneyStart', say: '按啟動蜜罐，假的 SSH、Telnet、網站、FTP、遠端桌面和資料庫服務就會開始等人上門。為了安全，只能聽本機或虛擬機的隔離網路。' },
       { do: 'sub:sim', sel: '.quick-grid', say: '模擬攻擊會扮演世界各地的駭客，攻擊你自己的蜜罐：SSH 字典攻擊、Mirai 殭屍網路、網站漏洞掃描都有。封包不會離開你的電腦。' },
-      { do: 'sub:live', sel: 'table.live', say: '即時紀錄會一直更新。點任何一列，可以重播那次連線：駭客猜了哪些密碼、打了什麼指令、想下載什麼病毒。' },
+      { do: 'sub:live', sel: '.tbl-wrap:has(> table.live)', say: '即時紀錄會一直更新。點任何一列，可以重播那次連線：駭客猜了哪些密碼、打了什麼指令、想下載什麼病毒。' },
       { do: 'sub:stats', sel: '.kpis', say: '統計分析會告訴你最常被猜的帳號和密碼、最常見的指令和攻擊手法。如果你的密碼出現在這裡，請馬上換掉。' },
       { do: 'sub:import', sel: '.subtabs [data-s=import]', say: '在虛擬機或雲端架好 Cowrie 或 T-Pot 以後，可以把 cowrie 點 json 紀錄匯入這裡分析。架設步驟在架設教學。' },
+    ],
+  },
+  {
+    /* 手機版與線上版：沒有真的蜜罐，只有模擬；每一句都重新指定頁面，中途被點到別頁也會回來 */
+    id: 'honeyweb', title: '蜜罐實驗室', desc: '模擬攻擊、看紀錄與重播、統計分析', only: 'web',
+    steps: [
+      { do: 'go:honey:sim', sel: '#tabs [data-p=honey]', voice: 'honey-1', say: '蜜罐是一台故意讓駭客攻擊的假伺服器，看起來有漏洞，駭客進來以後做的每一件事都會被記錄下來。' },
+      { do: 'go:honey:sim', sel: '.quick-grid', say: '手機版和線上版不會真的開蜜罐，而是在這台裝置裡模擬世界各地的駭客，產生和真的蜜罐一樣的紀錄，完全不會連上網路。點一個情境試試看，例如 SSH 字典攻擊或 Mirai 殭屍網路。' },
+      { do: 'go:honey:live', sel: '.tbl-wrap:has(> table.live)', voice: 'honey-4', say: '即時紀錄會一直更新。點任何一列，可以重播那次連線：駭客猜了哪些密碼、打了什麼指令、想下載什麼病毒。' },
+      { do: 'go:honey:stats', sel: '.kpis', voice: 'honey-5', say: '統計分析會告訴你最常被猜的帳號和密碼、最常見的指令和攻擊手法。如果你的密碼出現在這裡，請馬上換掉。' },
+      { do: 'go:honey:import', sel: '.subtabs [data-s=import]', voice: 'honey-6', say: '在虛擬機或雲端架好 Cowrie 或 T-Pot 以後，可以把 cowrie 點 json 紀錄匯入這裡分析。架設步驟在架設教學。' },
     ],
   },
   {
     id: 'map', title: '威脅地圖', desc: '攻擊來源動畫與各大資安廠商的即時地圖',
     steps: [
       { do: 'go:map', sel: '#worldMap', say: '威脅地圖會把蜜罐紀錄畫成動畫：紅點是攻擊從哪裡來，越大代表越多次，綠色是你的蜜罐。' },
-      { sel: '.tmaps', say: '下面還有卡巴斯基、Check Point、FortiGuard、Radware、NETSCOUT 和 Imperva 的即時網路威脅地圖，按開啟地圖就能看到全世界現在正在發生的攻擊。' },
+      { do: 'go:map', sel: '.tmaps', say: '下面還有卡巴斯基、Check Point、FortiGuard、Radware、NETSCOUT 和 Imperva 的即時網路威脅地圖，按開啟地圖就能看到全世界現在正在發生的攻擊。' },
       { do: 'go:learn:safety', sel: '.howto', say: '最後，記得看教學裡的隔離與安全原則：先在完全隔離的虛擬機網路練習；想看真的攻擊，請用雲端主機，並把管理埠只開給自己的 IP。教學到這裡，祝你使用愉快。' },
     ],
   },
