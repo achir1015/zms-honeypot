@@ -52,12 +52,12 @@
       res.append(h('div', { class: 'card' }, h('h2', {}, '分析結果'), rows,
         h('div', { class: 'sumbar' }, h('span', { class: 'grow' }, '勾選的項目共 ', total),
           h('button', { class: 'primary big', id: 'btnCleanRun', onclick: () => this.run([...sel], out, res, prog) }, '🧹 清理勾選的項目')),
-        !r.admin && !App.practice ? h('p', { class: 'hint small' }, '「Windows 暫存檔」「Windows Update 快取」等需要系統管理員：可以在程式捷徑按右鍵 →「以系統管理員身分執行」，或用下面「系統工具 → 磁碟清理」。') : null, out),
+        !r.admin && !App.practice && !P.mac ? h('p', { class: 'hint small' }, '「Windows 暫存檔」「Windows Update 快取」等需要系統管理員：可以在程式捷徑按右鍵 →「以系統管理員身分執行」，或用下面「系統工具 → 磁碟清理」。') : null, out),
       sys.length ? h('div', { class: 'card' }, h('h2', {}, '系統大檔（不要直接刪）'), h('table', { class: 'grid small' }, sys.map((s) => h('tr', {}, h('td', {}, h('b', {}, s.name)), h('td', {}, s.size ? F.size(s.size) : '—'), h('td', {}, s.note))))) : null);
     },
     async run(ids, out, res, prog) {
       if (!ids.length) return UI.toast('請勾選要清理的項目', 'err');
-      if (ids.includes('recycle') && !(await UI.confirm('清空資源回收筒以後，裡面的檔案就不能還原了，確定嗎？', '確定清理'))) return;
+      if ((ids.includes('recycle') || ids.includes('mac_trash')) && !(await UI.confirm('清空資源回收筒以後，裡面的檔案就不能還原了，確定嗎？', '確定清理'))) return;
       try {
         const r = await App.task('clean_run', App.body({ ids }), { title: '清理中…' });
         UI.toast('🎉 釋放了 ' + F.size(r.freed), 'ok');
@@ -109,7 +109,7 @@
       const paint = () => { list.innerHTML = ''; roots.forEach((p, i) => list.append(h('div', { class: 'srcitem' }, '📁', h('span', { class: 'grow' }, App.disp(p)), h('button', { class: 'small', onclick: () => { roots.splice(i, 1); paint(); } }, '✕')))); };
       paint();
       const res = h('div');
-      App.card(body, '找出大檔案', h('p', { class: 'hint' }, '找出佔空間的大檔案（影片、光碟映像、舊備份…），勾選後移到資源回收筒（可以還原）。Windows 系統檔不能刪。'),
+      App.card(body, '找出大檔案', h('p', { class: 'hint' }, '找出佔空間的大檔案（影片、光碟映像、舊備份…），勾選後移到資源回收筒（可以還原）。' + (P.mac && !App.practice ? '系統與「應用程式」資料夾裡的檔案不能刪。' : 'Windows 系統檔不能刪。')),
         list, h('div', { class: 'row-flex' }, P.desktop && !App.practice ? h('button', { class: 'small', onclick: async () => { const f = await P.pickFolder(); if (f) { roots.push(f); paint(); } } }, '＋ 加資料夾') : null,
           h('button', { class: 'small', onclick: () => { roots.splice(0, roots.length, ...d.drives.map((x) => x.path)); paint(); } }, '整台電腦（所有磁碟）'),
           h('label', {}, '大於 ', mb, ' MB'), h('button', { class: 'primary', id: 'btnBig', onclick: () => this.bigRun(res, roots, +mb.value) }, '🔍 開始搜尋')));

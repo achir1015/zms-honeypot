@@ -47,7 +47,31 @@ def _known(name):
     return os.path.join(home, name)
 
 
+def real_mac():
+    """macOS：沒有 AppData／Program Files，對應到 ~/Library 與 /Applications。"""
+    home = _home()
+    lib = os.path.join(home, "Library")
+    import tempfile
+    return dict(
+        practice=False, label="這台電腦", home=home, mac=True, library=lib,
+        temp=os.environ.get("TMPDIR") or tempfile.gettempdir(), win_temp="",
+        localappdata=os.path.join(lib, "Caches"), appdata=os.path.join(lib, "Application Support"),
+        programdata="/Library", windir="/System",
+        downloads=os.path.join(home, "Downloads"), desktop=os.path.join(home, "Desktop"),
+        documents=os.path.join(home, "Documents"), pictures=os.path.join(home, "Pictures"),
+        videos=os.path.join(home, "Movies"), music=os.path.join(home, "Music"),
+        program_files=["/Applications", os.path.join(home, "Applications")],
+        start_menu=[],
+        startup_dirs=[os.path.join(lib, "LaunchAgents"), "/Library/LaunchAgents", "/Library/LaunchDaemons"],
+        hosts="/etc/hosts",
+        recycle=None, trash=os.path.join(home, ".Trash"),
+        drives=None,
+    )
+
+
 def real():
+    if sys.platform == "darwin":
+        return real_mac()
     e = os.environ
     lad = e.get("LOCALAPPDATA") or os.path.join(_home(), "AppData", "Local")
     rad = e.get("APPDATA") or os.path.join(_home(), "AppData", "Roaming")

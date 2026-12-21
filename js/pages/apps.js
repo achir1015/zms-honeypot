@@ -20,7 +20,7 @@
       const box = h('div');
       const tbl = h('div');
       App.card(body, (App.practice ? '🧪 虛擬電腦' : '這台電腦') + '已安裝的程式',
-        h('p', { class: 'hint' }, '解除安裝會先執行程式自己的解除安裝程式；完成後再幫你找它留下來的資料夾、捷徑和登錄設定，確認後才清掉（資料夾移到資源回收筒，登錄會先備份）。'),
+        h('p', { class: 'hint' }, P.mac && !App.practice ? '移除會把 App 移到垃圾桶（和拖到垃圾桶一樣，可以放回原處）；完成後再幫你找它留在「資源庫」裡的資料、快取、設定檔，確認後才清掉。' : '解除安裝會先執行程式自己的解除安裝程式；完成後再幫你找它留下來的資料夾、捷徑和登錄設定，確認後才清掉（資料夾移到資源回收筒，登錄會先備份）。'),
         h('div', { class: 'row-flex' }, q, kind, sort, h('button', { onclick: () => this.load(box, tbl, q, sort, kind, true) }, '🔄 重新讀取')), box, tbl);
       [q, sort, kind].forEach((x) => x.addEventListener(x === q ? 'input' : 'change', () => this.paint(tbl, q, sort, kind)));
       await this.load(box, tbl, q, sort, kind);
@@ -72,7 +72,7 @@
         h('div', { class: 'tbl-wrap', style: { maxHeight: '46vh' } }, h('table', { class: 'grid small' }, items.map((x) => h('tr', {},
           h('td', {}, h('input', { type: 'checkbox', checked: true, onchange: (e) => { if (e.target.checked) sel.add(x.path); else sel.delete(x.path); } })),
           h('td', {}, KIND[x.kind] || x.kind), h('td', { class: 'mono' }, App.disp(x.path), h('div', { class: 'muted' }, x.why)), h('td', { class: 'num' }, x.size ? F.size(x.size) : ''))))),
-        h('p', { class: 'hint small' }, '資料夾與捷徑會移到資源回收筒；登錄只清「目前使用者」（HKCU）的設定，清之前會先匯出備份到「文件\\資料助秘蜜罐觀測\\登錄備份」。'));
+        h('p', { class: 'hint small' }, P.mac && !App.practice ? '找到的資料夾與設定檔會移到垃圾桶（可以放回原處）。' : '資料夾與捷徑會移到資源回收筒；登錄只清「目前使用者」（HKCU）的設定，清之前會先匯出備份到「文件\\資料助秘蜜罐觀測\\登錄備份」。'));
       UI.dialog({ title: '🧽 「' + app.name + '」留下的殘留', width: '760px', body, buttons: [{ text: '先不要' }, { text: '清除勾選的殘留', cls: 'primary', onclick: async () => {
         try {
           const r = await P.api('app_remove_leftovers', App.body({ items: items.filter((x) => sel.has(x.path)), app: app.name }));
@@ -86,7 +86,7 @@
       const name = h('input', { placeholder: '程式名稱（例如：GameHub、Zoom）' });
       const pub = h('input', { placeholder: '發行者（可以不填）' });
       const out = h('div');
-      App.card(body, '找已經移除的程式的殘留', h('p', { class: 'hint' }, '以前用 Windows 解除安裝過的程式，常常會在 AppData、ProgramData、開始功能表和登錄留下東西。輸入程式名稱就能幫你找出來。'),
+      App.card(body, '找已經移除的程式的殘留', h('p', { class: 'hint' }, P.mac && !App.practice ? '以前直接把 App 拖到垃圾桶的話，它的資料、快取、設定檔都還留在「~/資源庫」裡。輸入 App 名稱（或套件識別碼，例如 com.google.Chrome）就能幫你找出來。' : '以前用 Windows 解除安裝過的程式，常常會在 AppData、ProgramData、開始功能表和登錄留下東西。輸入程式名稱就能幫你找出來。'),
         h('div', { class: 'form' }, name, pub), h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: async () => {
           if (!name.value.trim()) return UI.toast('請輸入程式名稱', 'err');
           try { const r = await App.task('app_leftovers', App.body({ name: name.value.trim(), publisher: pub.value.trim() }), { box: out, title: '尋找殘留…' }); this.leftovers({ name: name.value.trim() }, r || []); } catch (e) { App.err(e); }

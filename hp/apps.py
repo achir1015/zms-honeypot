@@ -106,12 +106,125 @@ def _pretty_appx(n):
     return n.replace(".", " ").strip() or n
 
 
+# ====================================================================== macOS：/Applications 裡的 .app
+def _mac_app_info(path):
+    import plistlib
+    try:
+        with open(os.path.join(path, "Contents", "Info.plist"), "rb") as f:
+            pl = plistlib.load(f)
+    except Exception:
+        pl = {}
+    bid = str(pl.get("CFBundleIdentifier") or "")
+    name = str(pl.get("CFBundleDisplayName") or pl.get("CFBundleName") or "").strip() or os.path.splitext(os.path.basename(path))[0]
+    stem = os.path.splitext(os.path.basename(path))[0]
+    if len(stem) > len(name) or re.search(r"[\u4e00-\u9fff]", stem):
+        name = stem                                       # 資料夾名稱通常比較完整（例如中文名稱）
+    parts = bid.split(".")
+    pub = parts[1] if len(parts) >= 3 and parts[0] in ("com", "org", "net", "io", "jp", "tw", "de", "co") else ""
+    try:
+        mt = time.strftime("%Y-%m-%d", time.localtime(os.stat(path).st_mtime))
+    except OSError:
+        mt = ""
+    mas = os.path.exists(os.path.join(path, "Contents", "_MASReceipt"))
+    return dict(id="MAC|" + path, name=name, publisher=pub, version=str(pl.get("CFBundleShortVersionString") or ""),
+                date=mt, size=0, location=path, uninstall="", quiet="", icon="", hive="MAC", key=bid, bid=bid, msi=False,
+                kind="store" if mas else "desktop", user=path.startswith(os.path.expanduser("~")))
+
+
+def _mac_apps():
+    out, seen = [], set()
+    for base in ("/Applications", os.path.expanduser("~/Applications")):
+        try:
+            names = sorted(os.listdir(base))
+        except OSError:
+            continue
+        cands = []
+        for n in names:
+            p = os.path.join(base, n)
+            if n.endswith(".app"):
+                cands.append(p)
+            elif os.path.isdir(p) and not os.path.islink(p) and n != "Utilities":   # 放在資料夾裡的 App（例如 Adobe）
+                try:
+                    cands += [os.path.join(p, s) for s in os.listdir(p) if s.endswith(".app")]
+                except OSError:
+                    pass
+        for p in cands:
+            a = _mac_app_info(p)
+            if a["bid"].startswith("com.apple.") or p in seen:
+                continue                                  # 系統內建 App（Safari 等）不能移除
+            seen.add(p)
+            out.append(a)
+    return out
+
+
+def _mac_running(a):
+    try:
+        import psutil
+        loc = a["location"].rstrip("/") + "/"
+        for p in psutil.process_iter(["exe"]):
+            if (p.info.get("exe") or "").startswith(loc):
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _mac_uninstall(task, base, a):
+    if _mac_running(a):
+        raise BizError("「%s」還開著，請先結束它（在 Dock 圖示按右鍵 →「結束」）再移除" % a["name"])
+    task.step(0.3, "把「%s」移到垃圾桶…（如果是系統管理員安裝的，macOS 會請你輸入密碼）" % a["name"])
+    ok, bad = winutil.to_recycle([a["location"]])
+    gone = not os.path.exists(a["location"])
+    result = "ok" if gone else "failed"
+    base.app_log(False, a["name"], "uninstall", result, publisher=a["publisher"], version=a["version"],
+                 nbytes=a["size"] if gone else 0, detail="trash")
+    base.log("uninstall", a["name"], result)
+    out = dict(app=a, removed=gone, code=0 if gone else 1)
+    if gone:
+        task.step(0.9, "尋找殘留檔案…")
+        from . import env as ENV
+        out["leftovers"] = leftovers(task, ENV.real(), a)
+    else:
+        raise BizError("沒有移到垃圾桶（可能取消了密碼視窗，或沒有允許本程式控制 Finder）")
+    return out
+
+
+MAC_LIB_DIRS = [("Application Support", "App 的資料", True), ("Caches", "App 的快取", True), ("Logs", "App 的紀錄檔", True),
+                ("Preferences", "App 的設定檔", False), ("Saved Application State", "視窗狀態", False),
+                ("Containers", "App Store App 的資料", False), ("Group Containers", "App 群組共用資料", False),
+                ("HTTPStorages", "網路連線資料", False), ("WebKit", "內建網頁資料", False), ("Cookies", "Cookies", False),
+                ("Application Scripts", "App 腳本", False), ("LaunchAgents", "開機自動執行（殘留的背景程式）", False)]
+
+
+def _mac_leftovers(env, a, toks, add):
+    lib = env.get("library") or os.path.expanduser("~/Library")
+    bid = (a.get("bid") or a.get("key") or "").lower()
+    for sub, why, by_name in MAC_LIB_DIRS:
+        d = os.path.join(lib, sub)
+        try:
+            names = os.listdir(d)
+        except OSError:
+            continue
+        for n in names:
+            low = n.lower()
+            stem = re.sub(r"\.(plist|savedstate|binarycookies)$", "", low)
+            hit = bool(bid) and (stem == bid or stem.startswith(bid + ".") or (sub == "Group Containers" and stem.endswith("." + bid)))
+            if not hit and by_name and stem in toks:
+                hit = True
+            if hit:
+                p = os.path.join(d, n)
+                add("dir" if os.path.isdir(p) else "file", p, why)
+
+
 def list_apps(task, env, with_store=True, measure=False):
     if env["practice"]:
         apps = _practice_apps(env)
+    elif env.get("mac"):
+        task.step(0.1, "讀取「應用程式」資料夾…")
+        apps = _mac_apps()
     else:
         if os.name != "nt":
-            raise BizError("移除程式目前只支援 Windows")
+            raise BizError("移除程式目前只支援 Windows 與 macOS")
         task.step(0.1, "讀取已安裝的程式…")
         apps = _reg_apps()
         if with_store:
@@ -141,6 +254,9 @@ def _practice_apps(env):
 def _find(env, app_id):
     if env["practice"]:
         a = next((x for x in _practice_apps(env) if x["id"] == app_id), None)
+    elif app_id.startswith("MAC|"):
+        p = app_id[4:]
+        a = _mac_app_info(p) if p.endswith(".app") and os.path.isdir(p) else None
     elif app_id.startswith("APPX|"):
         a = next((x for x in _store_apps() if x["id"] == app_id), None)
     else:
@@ -176,6 +292,8 @@ def uninstall(task, base, env, app_id):
     base.need("APPS", 2)
     if env["practice"]:
         return _practice_uninstall(task, base, env, a)
+    if a["hive"] == "MAC":
+        return _mac_uninstall(task, base, a)
     task.step(0.1, "執行「%s」的解除安裝程式…請照著畫面上的解除安裝視窗操作" % a["name"])
     t0 = time.time()
     if a["kind"] == "store":
@@ -268,6 +386,9 @@ def leftovers(task, env, a):
 
     if a.get("location") and os.path.isdir(a["location"]):
         add("dir", a["location"], "原本的安裝資料夾")
+    if env.get("mac"):
+        _mac_leftovers(env, a, toks, add)
+        return found
     bases = list(env["program_files"]) + [env["appdata"], env["localappdata"], env["programdata"],
                                          os.path.join(os.path.dirname(env["localappdata"]), "LocalLow")]
     for b in bases:
@@ -406,6 +527,9 @@ def _protected(env, p):
         return True                                    # 不能整個刪掉這些根資料夾
     if p.startswith(os.path.normcase(os.path.abspath(env["windir"])) + os.sep):
         return True
+    lib = env.get("library")
+    if lib and (p == os.path.normcase(lib) or os.path.dirname(p) == os.path.normcase(lib)):
+        return True                                    # ~/Library 和它底下的 Caches、Preferences… 本身不能刪
     if len(p) <= 3:
         return True
     return False

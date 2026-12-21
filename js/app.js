@@ -353,5 +353,21 @@
     return rest.replace(/^([A-Za-z])([\\/]|$)/, '$1:\\') || '（虛擬電腦）';
   };
 
+  // macOS 電腦版：功能頁的 Windows 用語換成 Mac 用語（練習模式是虛擬 Windows 電腦，保留原本用語；教學頁各平台分開寫，不換）
+  const MAC_WORDS = [['資源回收筒', '垃圾桶'], ['檔案總管', 'Finder'], ['工作列', 'Dock'], ['系統管理員身分執行', '系統管理員權限執行']];
+  const MAC_PAGES = ['home', 'clean', 'apps', 'antivirus', 'guard', 'admin'];
+  function macWords(root) {
+    if (!P.mac || !P.desktop || App.practice || !MAC_PAGES.includes(document.body.dataset.page)) return;
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      let t = n.nodeValue;
+      if (!/資源回收筒|檔案總管|工作列|系統管理員身分執行/.test(t)) continue;
+      MAC_WORDS.forEach(([a, b]) => { t = t.split(a).join(b); });
+      n.nodeValue = t;
+    }
+  }
+  new MutationObserver((ms) => { for (const m of ms) m.addedNodes.forEach((x) => { if (x.nodeType === 1) macWords(x); else if (x.nodeType === 3 && x.parentNode) macWords(x.parentNode); }); })
+    .observe(document.documentElement, { childList: true, subtree: true });
+
   global.App = App;
 })(window);

@@ -8,14 +8,14 @@
   const LV = { danger: ['🚨', '危險'], warn: ['⚠️', '注意'], info: ['ℹ️', '資訊'] };
   const KIND = { startup: '開機項目', task: '排程工作', port: '開放連接埠', conn: '可疑連線', hosts: 'hosts 檔', defender: '防毒狀態', download: '新下載檔案', honeypot: '蜜罐', firewall: '防火牆' };
   const dt = (v) => { const m = /Date\((\d+)/.exec(String(v)); return m ? new Date(+m[1]).toLocaleString('zh-TW') : String(v || ''); };
-  const OPTS = [['guard_startup', '🚀 開機自動執行項目、排程工作', '木馬最常用的「常駐」方法'], ['guard_network', '📡 開放的連接埠、可疑的對外連線', '後門在等駭客連進來、木馬連回駭客主機（4444、6667…）'],
-    ['guard_hosts', '📝 hosts 檔', '被竄改會把銀行網址導到假網站'], ['guard_defender', '🛡️ Defender 即時保護、防火牆', '病毒常先關掉防毒'],
+  const OPTS = () => [['guard_startup', '🚀 開機自動執行項目、排程工作', '木馬最常用的「常駐」方法'], ['guard_network', '📡 開放的連接埠、可疑的對外連線', '後門在等駭客連進來、木馬連回駭客主機（4444、6667…）'],
+    ['guard_hosts', '📝 hosts 檔', '被竄改會把銀行網址導到假網站'], ['guard_defender', P.mac ? '🛡️ 防毒與防火牆狀態' : '🛡️ Defender 即時保護、防火牆', P.mac ? 'macOS 由 XProtect 自動防毒；健康檢查會看防火牆、Gatekeeper' : '病毒常先關掉防毒'],
     ['guard_downloads', '⬇️ 新下載的檔案', '自動掃描下載資料夾的新檔案（偽裝副檔名、病毒）'], ['guard_honeypot', '🍯 蜜罐有人連線', '有人碰蜜罐就提醒（本來就不該有人連）']];
 
   const Page = {
     async render(main, arg) {
       this._arg = arg || {};
-      const tabs = [['alerts', '🚨 警示'], ['setting', '⚙️ 偵測設定'], ['hack', '🧪 模擬駭客事件'], ['logons', '🔑 登入失敗紀錄']];
+      const tabs = [['alerts', '🚨 警示'], ['setting', '⚙️ 偵測設定'], ['hack', '🧪 模擬駭客事件']].concat(P.mac ? [] : [['logons', '🔑 登入失敗紀錄']]);
       await App.subtabs(this, main, tabs, this._arg.sub || 'alerts');
     },
     leave() { if (this._off) this._off(); },
@@ -73,8 +73,8 @@
       App.card(body, '常駐偵測設定',
         h('label', { class: 'row-flex big-sw' }, sw('guard_on'), h('b', {}, '開啟常駐偵測（程式開著就在背景檢查）')),
         h('label', { class: 'row-flex' }, '每隔 ', iv, ' 秒檢查一次'),
-        h('h3', {}, '要檢查的項目'), h('div', { class: 'opts' }, OPTS.map(([k, t, d]) => h('label', { class: 'row-flex' }, sw(k), h('span', {}, h('b', {}, t), h('div', { class: 'small muted' }, d))))),
-        h('h3', {}, '開機自動啟動'), h('label', { class: 'row-flex' }, sw('autorun'), h('span', {}, h('b', {}, '登入 Windows 後自動啟動蜜罐觀測（縮小到工作列，在背景常駐偵測）'), h('div', { class: 'small muted' }, '關閉視窗就會停止所有偵測與蜜罐；要一直保護就打開這個。'))),
+        h('h3', {}, '要檢查的項目'), h('div', { class: 'opts' }, OPTS().map(([k, t, d]) => h('label', { class: 'row-flex' }, sw(k), h('span', {}, h('b', {}, t), h('div', { class: 'small muted' }, d))))),
+        h('h3', {}, '開機自動啟動'), h('label', { class: 'row-flex' }, sw('autorun'), h('span', {}, h('b', {}, P.mac ? '登入 Mac 後自動啟動蜜罐觀測（在背景常駐偵測）' : '登入 Windows 後自動啟動蜜罐觀測（縮小到工作列，在背景常駐偵測）'), h('div', { class: 'small muted' }, '關閉視窗就會停止所有偵測與蜜罐；要一直保護就打開這個。'))),
         st.can_edit ? h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: async () => { try { await P.api('guard_set', o); UI.toast('已儲存', 'ok'); } catch (e) { App.err(e); } } }, '儲存')) : h('p', { class: 'muted' }, '需要「常駐偵測」的維護權限才能修改'));
       App.card(body, '常駐偵測在看什麼？', h('ul', { class: 'small' },
         h('li', {}, '第一次檢查時，把目前的狀態記成「正常」；之後只要有新的開機項目、新開的連接埠、hosts 被改、Defender 被關、下載資料夾出現新程式，就跳出警示。'),

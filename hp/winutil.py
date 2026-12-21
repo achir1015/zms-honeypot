@@ -71,7 +71,17 @@ def run_elevated(exe, params="", wait=True):
 
 # ====================================================================== 資源回收筒
 def recycle_info():
-    """真的資源回收筒：(檔案數, 位元組)。"""
+    """真的資源回收筒：(檔案數, 位元組)。macOS 是 ~/.Trash（沒有「完整磁碟取用權」時讀不到，回傳 0）。"""
+    if sys.platform == "darwin":
+        n = s = 0
+        for d, _, files in os.walk(os.path.expanduser("~/.Trash")):
+            for f in files:
+                try:
+                    s += os.lstat(os.path.join(d, f)).st_size
+                    n += 1
+                except OSError:
+                    pass
+        return n, s
     if os.name != "nt":
         return 0, 0
     import ctypes
@@ -86,7 +96,17 @@ def recycle_info():
     return int(info.i64NumItems), int(info.i64Size)
 
 
+def _osascript(script, timeout=120):
+    r = subprocess.run(["osascript", "-e", script], capture_output=True, timeout=timeout)
+    return r.returncode == 0
+
+
 def recycle_empty():
+    if sys.platform == "darwin":        # 交給 Finder 清空（第一次會問要不要允許控制 Finder）
+        try:
+            return _osascript('tell application "Finder" to empty trash', 600)
+        except Exception:
+            return False
     if os.name != "nt":
         return False
     import ctypes
@@ -99,10 +119,24 @@ def to_recycle(paths):
     """把檔案或資料夾移到資源回收筒（可以還原）。回傳 (成功清單, 失敗清單)。"""
     ok, bad = [], []
     if os.name != "nt":
+        tr = os.path.expanduser("~/.Trash")
         for p in paths:
+            if not os.path.lexists(p):
+                bad.append(p)
+                continue
+            try:                                         # 先用 Finder（可以在垃圾桶按「放回原處」）
+                esc = os.path.abspath(p).replace("\\", "\\\\").replace('"', '\\"')
+                if sys.platform == "darwin" and _osascript('tell application "Finder" to delete (POSIX file "%s")' % esc, 300) \
+                        and not os.path.lexists(p):
+                    ok.append(p)
+                    continue
+            except Exception:
+                pass
             try:
-                tr = os.path.expanduser("~/.Trash")
-                shutil.move(p, os.path.join(tr, os.path.basename(p)))
+                dst = os.path.join(tr, os.path.basename(p.rstrip("/")))
+                if os.path.lexists(dst):
+                    dst += " %d" % int(time.time())
+                shutil.move(p, dst)
                 ok.append(p)
             except Exception:
                 bad.append(p)
@@ -144,6 +178,8 @@ def sandbox_recycle(paths, bin_dir):
 
 def open_settings(uri):
     """開 Windows 設定頁（例如 ms-settings:storagesense）。"""
+    if sys.platform == "darwin":
+        return start_tool(str(uri).replace("ms-settings:", ""))
     if os.name == "nt" and str(uri).startswith("ms-settings:"):
         os.startfile(uri)
         return True
@@ -151,7 +187,20 @@ def open_settings(uri):
 
 
 def start_tool(name):
-    """開 Windows 內建工具：磁碟清理、程式和功能、Windows 安全性、防火牆。"""
+    """開 Windows 內建工具：磁碟清理、程式和功能、Windows 安全性、防火牆。macOS 開對應的系統設定或工具。"""
+    if sys.platform == "darwin":
+        mac = {"storage": ["open", "x-apple.systempreferences:com.apple.settings.Storage"],
+               "storagesense": ["open", "x-apple.systempreferences:com.apple.settings.Storage"],
+               "appwiz": ["open", "/Applications"], "appsfeatures": ["open", "/Applications"],
+               "startupapps": ["open", "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"],
+               "security": ["open", "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"],
+               "firewall": ["open", "x-apple.systempreferences:com.apple.Network-Settings.extension?Firewall"],
+               "taskmgr": ["open", "-a", "Activity Monitor"], "resmon": ["open", "-a", "Activity Monitor"],
+               "eventvwr": ["open", "-a", "Console"]}
+        if name not in mac:
+            return False
+        subprocess.Popen(mac[name])
+        return True
     tools = {"cleanmgr": ["cleanmgr.exe"], "appwiz": ["control.exe", "appwiz.cpl"], "security": None,
              "firewall": ["control.exe", "firewall.cpl"], "taskmgr": ["taskmgr.exe"], "resmon": ["resmon.exe"],
              "eventvwr": ["eventvwr.msc"]}

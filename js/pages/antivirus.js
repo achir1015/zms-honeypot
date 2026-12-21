@@ -6,7 +6,9 @@
   const UI = global.UI;
   const App = global.App;
   const ST = { clean: ['✅ 沒有發現問題', 'clean'], infected: ['🦠 發現病毒', 'infected'], suspicious: ['⚠️ 有可疑的檔案', 'suspicious'], error: ['❔ 無法完整掃描', ''] };
-  const ENG = [['defender', 'Microsoft Defender', 'Windows 內建防毒，病毒碼每天更新'], ['kicom', 'KicomAV', '開源防毒引擎（MIT），可以再多一層檢查'], ['builtin', '內建規則', '偽裝副檔名、反轉字元、藏巨集、EICAR 測試檔']];
+  const ENG_ALL = [['defender', 'Microsoft Defender', 'Windows 內建防毒，病毒碼每天更新'], ['kicom', 'KicomAV', '開源防毒引擎（MIT），可以再多一層檢查'], ['builtin', '內建規則', '偽裝副檔名、反轉字元、藏巨集、EICAR 測試檔']];
+  // macOS 沒有 Defender（內建 XProtect 由系統自動執行），不顯示
+  const engList = () => ENG_ALL.filter(([id]) => !(id === 'defender' && P.mac && !App.practice));
 
   const Page = {
     async render(main, arg) {
@@ -23,7 +25,7 @@
       this._st = st;
       const eng = (st.policy.engines || []);
       App.card(body, '病毒掃描',
-        h('div', { class: 'eng-row' }, ENG.map(([id, n, d]) => {
+        h('div', { class: 'eng-row' }, engList().map(([id, n, d]) => {
           const ok = id === 'builtin' || (id === 'defender' ? st.defender : st.kicom);
           return h('span', { class: 'chip' + (ok && eng.includes(id) ? ' on' : ''), title: d }, (ok ? (eng.includes(id) ? '✅ ' : '⚪ ') : '🚫 ') + n);
         })),
@@ -32,7 +34,7 @@
           P.desktop && !App.practice ? h('button', { class: 'qbtn', onclick: async () => { const r = await P.pickFiles('any', true); if (r.length) this.start({ paths: r }); } }, h('span', { class: 'ic' }, '📄'), h('b', {}, '掃描檔案'), h('small', {}, '選一個或多個檔案')) : null,
           P.desktop && !App.practice ? h('button', { class: 'qbtn', onclick: async () => { const r = await P.pickFolder(); if (r) this.start({ paths: [r] }); } }, h('span', { class: 'ic' }, '📁'), h('b', {}, '掃描資料夾'), h('small', {}, '隨身碟、下載的壓縮檔解開後…')) : null,
           st.defender && !App.practice ? h('button', { class: 'qbtn', onclick: () => this.defender() }, h('span', { class: 'ic' }, '🛡️'), h('b', {}, 'Defender 全機快速掃描'), h('small', {}, '整台電腦的重點位置，約 3～10 分鐘')) : null),
-        h('p', { class: 'hint small' }, App.practice ? '🧪 練習模式：虛擬電腦裡放了無害的「假病毒」（EICAR 測試檔、偽裝成 PDF 的程式），可以放心掃。' : '也可以在檔案總管對檔案或資料夾按右鍵 →「資料助秘：蜜罐觀測」→「病毒掃描」，或直接把檔案拖進視窗。'));
+        h('p', { class: 'hint small' }, App.practice ? '🧪 練習模式：虛擬電腦裡放了無害的「假病毒」（EICAR 測試檔、偽裝成 PDF 的程式），可以放心掃。' : (P.mac ? '也可以在 Finder 對檔案或資料夾按右鍵 →「快速動作」或「服務」→「蜜罐觀測：病毒掃描」，或直接把檔案拖進視窗。' : '也可以在檔案總管對檔案或資料夾按右鍵 →「資料助秘：蜜罐觀測」→「病毒掃描」，或直接把檔案拖進視窗。')));
       this.res = h('div');
       body.append(this.res);
     },
@@ -93,7 +95,7 @@
       const st = await P.get('scan_status');
       const eng = new Set(st.policy.engines || []);
       const blk = h('input', { type: 'checkbox', checked: !!st.policy.block_suspicious });
-      const c = App.card(body, '掃毒引擎', h('table', { class: 'grid' }, ENG.map(([id, n, d]) => {
+      const c = App.card(body, '掃毒引擎', h('table', { class: 'grid' }, engList().map(([id, n, d]) => {
         const ok = id === 'builtin' || (id === 'defender' ? st.defender : st.kicom);
         return h('tr', {}, h('td', {}, h('input', { type: 'checkbox', checked: eng.has(id), disabled: !ok || !st.can_edit, onchange: (e) => { if (e.target.checked) eng.add(id); else eng.delete(id); } })),
           h('td', {}, h('b', {}, n)), h('td', { class: 'small' }, d, !ok ? h('div', { class: 'bad-t' }, '這台電腦沒有') : null,

@@ -12,6 +12,7 @@ import heapq
 import os
 import shutil
 import stat as _st
+import sys
 import time
 
 from . import winutil
@@ -81,13 +82,16 @@ def drives(env):
     for p in psutil.disk_partitions(all=False):
         if "cdrom" in p.opts or not p.fstype:
             continue
+        if sys.platform == "darwin" and (p.mountpoint.startswith("/System/Volumes") or p.mountpoint.startswith("/private/")
+                                         or not (p.mountpoint == "/" or p.mountpoint.startswith("/Volumes/"))):
+            continue
         try:
             u = psutil.disk_usage(p.mountpoint)
         except OSError:
             continue
-        sysdrive = (os.environ.get("SystemDrive", "C:") + "\\").upper()
+        sysdrive = "/" if sys.platform == "darwin" else (os.environ.get("SystemDrive", "C:") + "\\").upper()
         out.append(dict(path=p.mountpoint, label=_vol_label(p.mountpoint), total=u.total, used=u.used, free=u.free,
-                        fs=p.fstype, system=p.mountpoint.upper() == sysdrive, removable="removable" in p.opts))
+                        fs=p.fstype, system=(p.mountpoint if sys.platform == "darwin" else p.mountpoint.upper()) == sysdrive, removable="removable" in p.opts))
     return out
 
 
@@ -101,7 +105,7 @@ def _sandbox_base_used(env):
 
 def _vol_label(mp):
     if os.name != "nt":
-        return mp
+        return "Macintosh HD" if mp == "/" else os.path.basename(mp.rstrip("/")) or mp
     try:
         import ctypes
         buf = ctypes.create_unicode_buffer(260)
@@ -202,7 +206,81 @@ CATEGORIES = [
          roots=lambda e: _exist(e["downloads"]),
          match=lambda p: os.path.splitext(p)[1].lower() in INSTALLER_EXT, flat=True),
 ]
+# ---------------------------------------------------------------------- macOS
+MAC_BROWSER = {"google", "com.google.chrome", "microsoft edge", "com.microsoft.edgemac", "bravesoftware",
+               "com.brave.browser", "firefox", "org.mozilla.firefox", "com.apple.safari"}
+MAC_DEV = {"pip", "homebrew", "yarn", "com.apple.dt.xcode", "pypoetry", "go-build", "ms-playwright", "node-gyp"}
+
+
+def _mac_cache_dirs(env):
+    """~/Library/Caches 裡的各 App 快取（瀏覽器、開發工具另外列）。"""
+    c = env["localappdata"]
+    try:
+        names = os.listdir(c)
+    except OSError:
+        return []
+    return [os.path.join(c, n) for n in names if n.lower() not in MAC_BROWSER | MAC_DEV and os.path.isdir(os.path.join(c, n))]
+
+
+def _mac_browser_dirs(env):
+    c, sup = env["localappdata"], env["appdata"]
+    out = _exist(*[os.path.join(c, n) for n in ("Google", "com.google.Chrome", "Microsoft Edge", "com.microsoft.edgemac",
+                                                 "BraveSoftware", "com.brave.Browser", "Firefox", "org.mozilla.firefox",
+                                                 "com.apple.Safari")])
+    for vendor in (("Google", "Chrome"), ("Microsoft Edge",), ("BraveSoftware", "Brave-Browser")):
+        ud = os.path.join(sup, *vendor)
+        if not os.path.isdir(ud):
+            continue
+        for prof in os.listdir(ud):
+            if prof == "Default" or prof.startswith("Profile ") or prof == "Guest Profile":
+                out += _exist(*[os.path.join(ud, prof, *s) for s in (("Code Cache",), ("GPUCache",),
+                                                                     ("Service Worker", "CacheStorage"), ("Service Worker", "ScriptCache"))])
+    return out
+
+
+def _mac_dev_dirs(env):
+    c, h = env["localappdata"], env["home"]
+    return _exist(os.path.join(c, "pip"), os.path.join(c, "Homebrew"), os.path.join(c, "Yarn"), os.path.join(c, "pypoetry"),
+                  os.path.join(c, "go-build"), os.path.join(h, ".npm", "_cacache"), os.path.join(h, ".gradle", "caches"))
+
+
+MAC_CATEGORIES = [
+    dict(id="mac_caches", name="App 快取", icon="🗂️", kind="cache", admin=False, older=1,
+         desc="~/Library/Caches 裡各個 App 的快取，App 會自己重新產生。只刪超過 1 天的檔案；建議先把 App 關掉。",
+         roots=_mac_cache_dirs),
+    dict(id="mac_browser", name="瀏覽器快取", icon="🌐", kind="cache", admin=False, older=0,
+         desc="Safari、Chrome、Edge、Brave、Firefox 存下來的網頁圖片與程式碼。不會刪書籤、密碼與瀏覽紀錄。建議先關掉瀏覽器。"
+              "（Safari 的快取要給本程式「完整磁碟取用權」才讀得到）",
+         roots=_mac_browser_dirs),
+    dict(id="mac_logs", name="App 紀錄檔", icon="📝", kind="cache", admin=False, older=1,
+         desc="~/Library/Logs 裡 App 的執行紀錄與當機報告（給工程師除錯用）。",
+         roots=lambda e: _exist(os.path.join(e["library"], "Logs"))),
+    dict(id="mac_temp", name="暫存檔", icon="🗑️", kind="cache", admin=False, older=1,
+         desc="程式放在暫存資料夾（$TMPDIR）的檔案。只刪超過 1 天、沒在使用中的檔案。",
+         roots=lambda e: _exist(e["temp"])),
+    dict(id="mac_dev", name="開發工具快取", icon="🧰", kind="cache", admin=False, older=0,
+         desc="pip、Homebrew、npm、Yarn、Gradle 下載過的套件快取；下次安裝時會重新下載。",
+         roots=_mac_dev_dirs),
+    dict(id="mac_xcode", name="Xcode 暫存", icon="🔨", kind="cache", admin=False, older=0,
+         desc="Xcode 的 DerivedData（編譯暫存）與模擬器快取，常常有好幾 GB；下次編譯會重新產生。不會刪 Archives。",
+         roots=lambda e: _exist(os.path.join(e["library"], "Developer", "Xcode", "DerivedData"),
+                                os.path.join(e["library"], "Developer", "CoreSimulator", "Caches"))),
+    dict(id="mac_trash", name="垃圾桶", icon="♻️", kind="recycle", admin=False, older=0,
+         desc="已經丟到垃圾桶的檔案。清空後就不能還原，請先確認裡面沒有要的東西。（第一次會問要不要允許控制 Finder）",
+         roots=lambda e: []),
+    dict(id="old_downloads", name="下載資料夾的舊安裝檔", icon="⬇️", kind="user", admin=False, older=-1,
+         desc="「下載」資料夾裡很久以前下載的安裝檔（.dmg、.pkg）、壓縮檔（裝好就用不到了）。會移到垃圾桶。",
+         roots=lambda e: _exist(e["downloads"]),
+         match=lambda p: os.path.splitext(p)[1].lower() in INSTALLER_EXT, flat=True),
+]
+
+
+def categories(env):
+    return MAC_CATEGORIES if env.get("mac") else CATEGORIES
+
+
 CAT = {c["id"]: c for c in CATEGORIES}
+CAT.update({c["id"]: c for c in MAC_CATEGORIES if c["id"] not in CAT})
 
 
 def _items(env, c, opts, task=None):
@@ -230,7 +308,7 @@ def _items(env, c, opts, task=None):
 def analyze(task, env, opts):
     """每個類別有多少可以清：回傳 [{id, name, size, count, top:[最大的幾個檔案]}]。"""
     out = []
-    cats = [c for c in CATEGORIES]
+    cats = list(categories(env))
     for i, c in enumerate(cats):
         task.step(i / len(cats), "分析：" + c["name"])
         if c["kind"] == "recycle" and not env["practice"]:
@@ -268,7 +346,7 @@ def clean(task, base, env, ids, opts):
     """清理勾選的類別。回傳每類的結果，並寫入清理紀錄。"""
     results = []
     for i, cid in enumerate(ids):
-        c = CAT.get(cid)
+        c = next((x for x in categories(env) if x["id"] == cid), None)
         if not c:
             continue
         task.step(i / max(1, len(ids)), "清理：" + c["name"])
@@ -361,7 +439,11 @@ def _folder_note(p):
              "appdata": "程式設定與快取：可以用「暫存與快取」清理", "temp": "暫存檔：可以用「暫存與快取」清理",
              "downloads": "下載的檔案：看看有沒有用不到的安裝檔", "onedrive": "OneDrive 雲端同步資料夾",
              "$recycle.bin": "資源回收筒", "system volume information": "系統還原點（用「磁碟清理」管理）",
-             "node_modules": "程式開發套件，可重新安裝", ".gradle": "開發工具快取", "videos": "影片通常最佔空間"}
+             "node_modules": "程式開發套件，可重新安裝", ".gradle": "開發工具快取", "videos": "影片通常最佔空間",
+             "library": "App 的設定、快取與資料（Caches、Logs 可以用「暫存與快取」清理）", "caches": "快取：可以用「暫存與快取」清理",
+             "movies": "影片通常最佔空間", "applications": "已安裝的 App：請用「移除程式」移除", ".trash": "垃圾桶",
+             "deriveddata": "Xcode 編譯暫存，可以清理", "mobilesync": "iPhone／iPad 備份（在 Finder 管理）",
+             "developer": "開發工具資料（Xcode、模擬器）", "containers": "App Store App 的資料"}
     return notes.get(n, "")
 
 

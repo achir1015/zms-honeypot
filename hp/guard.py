@@ -58,17 +58,71 @@ def startup_items(env):
                 out.append(dict(id="reg:%s:%s" % (loc, n), name=n, cmd=str(v)[:500], loc=loc))
             winreg.CloseKey(k)
     for d in env["startup_dirs"]:
-        if os.path.isdir(d):
-            for n in os.listdir(d):
-                if n.lower() == "desktop.ini":
-                    continue
-                out.append(dict(id="dir:" + os.path.join(d, n), name=n, cmd=os.path.join(d, n), loc="啟動資料夾"))
+        if not os.path.isdir(d):
+            continue
+        try:
+            names = os.listdir(d)
+        except OSError:
+            continue
+        for n in names:
+            if n.lower() == "desktop.ini" or n.startswith("."):
+                continue
+            p = os.path.join(d, n)
+            if env.get("mac"):
+                loc = ("LaunchAgents（目前使用者）" if d.startswith(env["home"]) else
+                       "LaunchDaemons（全電腦）" if d.endswith("LaunchDaemons") else "LaunchAgents（全電腦）")
+                out.append(dict(id="dir:" + p, name=n, cmd=_launchd_cmd(p), path=p, loc=loc))
+            else:
+                out.append(dict(id="dir:" + p, name=n, cmd=p, loc="啟動資料夾"))
     return out
+
+
+def _launchd_cmd(p):
+    """macOS 的 LaunchAgent plist 會執行什麼。"""
+    import plistlib
+    try:
+        with open(p, "rb") as f:
+            pl = plistlib.load(f)
+        args = pl.get("ProgramArguments") or ([pl["Program"]] if pl.get("Program") else [])
+        return " ".join(str(x) for x in args)[:500] or p
+    except Exception:
+        return p
+
+
+def _lsof():
+    """macOS 沒有系統管理員時 psutil 讀不到連線：改用 lsof（看得到目前使用者的程式）。"""
+    try:
+        r = subprocess.run(["lsof", "-nP", "-iTCP", "-F", "pcnT"], capture_output=True, timeout=30)
+    except Exception:
+        return []
+    rows, pid, cmd = [], 0, ""
+    cur = None
+    for ln in r.stdout.decode("utf-8", "replace").splitlines():
+        if not ln:
+            continue
+        t, v = ln[0], ln[1:]
+        if t == "p":
+            pid = int(v or 0)
+        elif t == "c":
+            cmd = v
+        elif t == "n":
+            cur = dict(pid=pid, proc=cmd, name=v, state="")
+            rows.append(cur)
+        elif t == "T" and cur is not None and v.startswith("ST="):
+            cur["state"] = v[3:]
+    return rows
 
 
 def sched_tasks(env):
     if env["practice"]:
         return [dict(id="task:" + t, name=t) for t in _preg(env).get("tasks", [])]
+    if env.get("mac"):                                    # macOS：crontab 定時工作
+        try:
+            r = subprocess.run(["crontab", "-l"], capture_output=True, timeout=20)
+            lines = [ln.strip() for ln in r.stdout.decode("utf-8", "replace").splitlines()]
+        except Exception:
+            return []
+        return [dict(id="task:cron:" + ln, name="crontab：" + ln[:200]) for ln in lines if ln and not ln.startswith("#")]
     if os.name != "nt":
         return []
     try:
@@ -114,6 +168,8 @@ def net_state(env, skip_ports=()):
         import psutil
         conns = psutil.net_connections(kind="inet")
     except Exception:
+        if env.get("mac"):
+            return _net_mac(skip_ports)
         return [], []
     listen, sus = {}, {}
     for c in conns:
@@ -131,6 +187,36 @@ def net_state(env, skip_ports=()):
     return list(listen.values()), list(sus.values())
 
 
+def _split_addr(s):
+    s = s.strip()
+    if s.startswith("["):
+        ip, _, port = s[1:].partition("]:")
+    else:
+        ip, _, port = s.rpartition(":")
+    try:
+        return ip, int(port)
+    except ValueError:
+        return ip, 0
+
+
+def _net_mac(skip_ports=()):
+    listen, sus = {}, {}
+    for r in _lsof():
+        if r["state"] == "LISTEN":
+            ip, port = _split_addr(r["name"])
+            if ip.startswith("127.") or ip in ("::1", "localhost") or port in skip_ports or not port:
+                continue
+            k = "port:%s:%s" % (r["proc"], port)
+            listen[k] = dict(id=k, proc=r["proc"], port=port, ip=ip.replace("*", "0.0.0.0"), pid=r["pid"])
+        elif r["state"] == "ESTABLISHED" and "->" in r["name"]:
+            rip, rport = _split_addr(r["name"].split("->", 1)[1])
+            if rport in SUSPICIOUS_PORTS:
+                k = "conn:%s:%s:%s" % (r["proc"], rip, rport)
+                sus[k] = dict(id=k, proc=r["proc"], raddr="%s:%s" % (rip, rport), port=rport, pid=r["pid"],
+                              why=SUSPICIOUS_PORTS[rport])
+    return list(listen.values()), list(sus.values())
+
+
 def hosts_entries(env):
     try:
         with open(env["hosts"], encoding="utf-8", errors="replace") as f:
@@ -143,6 +229,8 @@ def hosts_entries(env):
 def defender_state(env):
     if env["practice"]:
         return dict(rt=_preg(env).get("defender_rt", True), av=True, sig_age=1)
+    if env.get("mac"):
+        return None                                       # macOS 用 XProtect，沒有可以關掉的即時保護開關
     rows = winutil.powershell_json("Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled, "
                                    "AntivirusSignatureAge, AMServiceEnabled, QuickScanAge", timeout=40)
     if not rows:
@@ -341,6 +429,20 @@ def disable_startup(base, env, item):
             winutil.sandbox_recycle([item["cmd"]], env["recycle"])
         base.log("startup_disable", "（練習）" + name)
         return dict(ok=True, how="已從虛擬電腦的開機項目移除")
+    if loc.startswith("LaunchAgents（目前使用者）"):
+        p = item.get("path") or item.get("id", "")[4:]
+        if not os.path.isfile(p):
+            return dict(ok=False, how="找不到這個 plist（可能已經移除了）")
+        try:
+            subprocess.run(["launchctl", "bootout", "gui/%d" % os.getuid(), p], capture_output=True, timeout=30)
+        except Exception:
+            pass
+        ok, bad = winutil.to_recycle([p])
+        base.log("startup_disable", name, "LaunchAgents")
+        return dict(ok=bool(ok), how="已停止並把 plist 移到垃圾桶（可以放回原處）")
+    if loc.startswith("Launch"):
+        return dict(ok=False, how="這是全電腦的背景程式（/Library），需要系統管理員：在「系統設定 → 一般 → 登入項目與延伸功能」關閉，"
+                                  "或用終端機 sudo 移除 %s" % (item.get("path") or ""))
     if loc == "啟動資料夾":
         ok, bad = winutil.to_recycle([item["cmd"]])
         base.log("startup_disable", name, "啟動資料夾")
@@ -382,6 +484,8 @@ def health(env):
         add("bad" if h.get("smb1") else "ok", "SMBv1（WannaCry 勒索病毒利用的老舊協定）", "已開啟，請關閉" if h.get("smb1") else "關閉", "")
         add("ok" if h.get("uac", True) else "bad", "使用者帳戶控制（UAC）", "開啟" if h.get("uac", True) else "關閉", "")
         add("warn" if h.get("guest") else "ok", "來賓帳戶", "已啟用" if h.get("guest") else "停用", "")
+    elif env.get("mac"):
+        _health_mac(add)
     else:
         d = defender_state(env)
         if d is None:
@@ -431,10 +535,37 @@ def health(env):
     return dict(items=items, score=score, admin=winutil.is_admin(), practice=env["practice"])
 
 
+def _sh(cmd, timeout=20):
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=timeout)
+        return (r.stdout + r.stderr).decode("utf-8", "replace").strip()
+    except Exception:
+        return ""
+
+
+def _health_mac(add):
+    fw = _sh(["/usr/libexec/ApplicationFirewall/socketfilterfw", "--getglobalstate"])
+    on = "enabled" in fw.lower() or "State = 1" in fw or "State = 2" in fw
+    add("ok" if on else "warn", "macOS 防火牆", "開啟" if on else "關閉：建議到「系統設定 → 網路 → 防火牆」開啟", "firewall")
+    gk = _sh(["spctl", "--status"])
+    add("ok" if "enabled" in gk else "bad", "Gatekeeper（只允許安全的 App）", "開啟" if "enabled" in gk else
+        "已關閉：任何來路不明的 App 都能直接執行", "security")
+    fv = _sh(["fdesetup", "status"])
+    add("ok" if "On" in fv else "warn", "FileVault 磁碟加密", "開啟" if "On" in fv else "關閉：電腦遺失時資料可能被讀走", "security")
+    sip = _sh(["csrutil", "status"])
+    add("ok" if "enabled" in sip else "bad", "系統完整性保護（SIP）", "開啟" if "enabled" in sip else "已關閉：系統檔案可能被竄改")
+    xp = _sh(["defaults", "read", "/Library/Apple/System/Library/CoreServices/XProtect.bundle/Contents/Info.plist",
+              "CFBundleShortVersionString"])
+    add("ok" if xp and re.match(r"^\d", xp) else "warn", "XProtect 內建防毒", ("版本 " + xp) if xp and re.match(r"^\d", xp)
+        else "讀不到版本：請確認「系統設定 → 一般 → 軟體更新 → 自動更新」有打開安全性回應", "security")
+    ssh = any(x["port"] == 22 for x in _net_mac()[0])
+    add("warn" if ssh else "ok", "遠端登入（SSH）", "已開啟：不用時建議到「系統設定 → 一般 → 共享」關閉" if ssh else "沒有偵測到開啟")
+
+
 def failed_logons(limit=20):
     """Windows 登入失敗紀錄（事件 4625，需要系統管理員身分才讀得到）。"""
     if os.name != "nt":
-        return dict(ok=False, rows=[], note="只支援 Windows")
+        return dict(ok=False, rows=[], note="macOS 不提供這項紀錄：可以用「主控台」App 搜尋 authentication failure")
     if not winutil.is_admin():
         return dict(ok=False, rows=[], note="讀取安全性紀錄需要用系統管理員身分開啟本程式")
     rows = winutil.powershell_json("Get-WinEvent -FilterHashtable @{LogName='Security';Id=4625} -MaxEvents %d -ErrorAction "
