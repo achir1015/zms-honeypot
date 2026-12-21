@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>資料助秘蜜罐觀測</title>
+<meta name="description" content="資料助秘蜜罐觀測：釋放電腦磁碟空間、移除程式與殘留、掃毒、常駐偵測駭客，並在隔離環境建立蜜罐（Honeypot）觀察駭客手法與全球威脅地圖。">
+<meta name="theme-color" content="#0b1f3a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="蜜罐觀測">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand" id="brand"><img src="icons/icon-192.png" alt=""><div><b>資料助秘</b><span>蜜罐觀測</span></div></div>
+  <nav class="tabs" id="tabs"></nav>
+  <div class="right">
+    <button id="btnPractice" class="ghost practice-sw" title="切換：真的電腦／練習用的虛擬電腦">🖥 這台電腦</button>
+    <button id="btnGuide" class="ghost" title="小柯用真人語音一步一步示範">🔊 語音教學</button>
+    <button id="btnUser" class="ghost" title="帳號"></button>
+  </div>
+</header>
+<div id="practiceBar" class="practice-bar hide">🧪 練習模式：現在操作的是程式裡的「虛擬電腦」，清理、解除安裝、駭客事件都是假的，不會動到真的電腦。<button class="small" id="practiceOff">回到真的電腦</button></div>
+<main id="main"></main>
+<div id="splash"><img src="icons/icon-192.png" alt=""><p id="splashMsg">載入中…</p></div>
+
+<script src="js/version.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/platform.js"></script>
+<script src="js/local.js"></script>
+<script src="js/fmt.js"></script>
+<script src="js/app.js"></script>
+<script src="js/worldmap.js"></script>
+<script src="js/pages/home.js"></script>
+<script src="js/pages/clean.js"></script>
+<script src="js/pages/apps.js"></script>
+<script src="js/pages/antivirus.js"></script>
+<script src="js/pages/guard.js"></script>
+<script src="js/pages/honey.js"></script>
+<script src="js/pages/map.js"></script>
+<script src="js/pages/learn.js"></script>
+<script src="js/pages/admin.js"></script>
+<script src="js/lessons.js"></script>
+<script src="js/guide.js"></script>
+<script>App.start();</script>
+</body>
+</html>

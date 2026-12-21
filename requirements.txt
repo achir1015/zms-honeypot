@@ -1,0 +1,8 @@
+pywebview>=6.2
+PyMySQL>=1.2
+paramiko>=5.1
+psutil>=7.2
+kicomav>=0.41
+Pillow>=13.0
+certifi
+pyinstaller>=6.22
